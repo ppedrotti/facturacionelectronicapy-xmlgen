@@ -1,6 +1,71 @@
 import { XmlgenConfig } from './type.interface.';
+import { importeInformado, porcentajeInformado } from './importesInformados.service';
 
 class JSonDteTotalesService {
+  /**
+   * F con config.importesInformados: escribe los importes de data.totales tal como fueron
+   * recibidos, con el mismo orden y las mismas condiciones de presencia que generateDatosTotales.
+   * No admite anticipos ni comisión.
+   */
+  private generateDatosTotalesInformados(data: any, items: any[]) {
+    const totales = data['totales'];
+    const ruta = 'data.totales';
+
+    if (!totales || typeof totales !== 'object') {
+      throw new Error('Con config.importesInformados, debe informar ' + ruta);
+    }
+    if (data['comision']) {
+      throw new Error('Con config.importesInformados no se admite data.comision');
+    }
+
+    let moneda = data['moneda'] || 'PYG';
+
+    //Mismo criterio que generateDatosTotales para informar dSub5, dSub10 y los totales de IVA
+    const agregarDSub =
+      (data['tipoImpuesto'] == 1 || data['tipoImpuesto'] == 5) &&
+      items.some((item) => item['gCamIVA'] && (item['gCamIVA']['iAfecIVA'] == 1 || item['gCamIVA']['iAfecIVA'] == 4));
+
+    const leer = (campo: string) => importeInformado(totales, campo, ruta);
+
+    let jsonResult: any = {
+      dSubExe: leer('dSubExe'),
+      dSubExo: leer('dSubExo'),
+    };
+
+    if (agregarDSub) {
+      jsonResult['dSub5'] = leer('dSub5');
+      jsonResult['dSub10'] = leer('dSub10');
+    }
+
+    jsonResult['dTotOpe'] = leer('dTotOpe');
+    jsonResult['dTotDesc'] = leer('dTotDesc');
+    jsonResult['dTotDescGlotem'] = leer('dTotDescGlotem');
+    jsonResult['dTotAntItem'] = 0;
+    jsonResult['dTotAnt'] = 0;
+    jsonResult['dPorcDescTotal'] = porcentajeInformado(totales, 'dPorcDescTotal', ruta);
+    jsonResult['dDescTotal'] = leer('dDescTotal');
+    jsonResult['dAnticipo'] = 0;
+    jsonResult['dRedon'] = importeInformado(totales, 'dRedon', ruta, 4);
+    jsonResult['dTotGralOpe'] = leer('dTotGralOpe');
+
+    if (agregarDSub) {
+      jsonResult['dIVA5'] = leer('dIVA5');
+      jsonResult['dIVA10'] = leer('dIVA10');
+      jsonResult['dLiqTotIVA5'] = leer('dLiqTotIVA5');
+      jsonResult['dLiqTotIVA10'] = leer('dLiqTotIVA10');
+      jsonResult['dTotIVA'] = leer('dTotIVA');
+      jsonResult['dBaseGrav5'] = leer('dBaseGrav5');
+      jsonResult['dBaseGrav10'] = leer('dBaseGrav10');
+      jsonResult['dTBasGraIVA'] = leer('dTBasGraIVA');
+    }
+
+    if (moneda != 'PYG') {
+      jsonResult['dTotalGs'] = leer('dTotalGs');
+    }
+
+    return jsonResult;
+  }
+
   /**
    * F. Campos que describen los subtotales y totales de la transacción documentada (F001-F099)
    *
@@ -9,6 +74,10 @@ class JSonDteTotalesService {
    * @param options
    */
   public generateDatosTotales(params: any, data: any, items: any[], config: XmlgenConfig) {
+    if (config.importesInformados === true) {
+      return this.generateDatosTotalesInformados(data, items);
+    }
+
     let moneda = data['moneda'];
     if (!moneda && config.defaultValues === true) {
       moneda = 'PYG';

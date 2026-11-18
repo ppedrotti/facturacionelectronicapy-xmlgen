@@ -12,6 +12,7 @@ import jsonDteComplementarioComercial from './jsonDteComplementariosComerciales.
 import jsonDteIdentificacionDocumento from './jsonDteIdentificacionDocumento.service';
 import jsonDeMainValidate from './jsonDeMainValidate.service';
 import { XmlgenConfig } from './type.interface.';
+import { importeInformado } from './importesInformados.service';
 
 class JSonDeMainService {
   codigoSeguridad: any = null;
@@ -1632,7 +1633,10 @@ class JSonDeMainService {
           ],
         };
 
-        cuotaInicialEntrega['dMonTiPag'] = parseFloat(dataEntrega['monto']).toFixed(4);
+        cuotaInicialEntrega['dMonTiPag'] =
+          config.importesInformados === true
+            ? importeInformado(dataEntrega, 'monto', 'data.condicion.entregas[' + i + ']', 4)
+            : parseFloat(dataEntrega['monto']).toFixed(4);
 
         /*if (data.moneda === 'PYG') {
           //Maximo 4 decimales
@@ -1775,7 +1779,19 @@ class JSonDeMainService {
       this.json['rDE']['DE']['gDtipDE']['gCamCond']['gPagCred']['dCuotas'] = +data['condicion']['credito']['cuotas'];
     }
 
-    if (data['condicion']['entregas'] && data['condicion']['entregas'].length > 0) {
+    if (
+      config.importesInformados === true &&
+      data['condicion']['entregas'] &&
+      data['condicion']['entregas'].length > 0
+    ) {
+      //La suma de las entregas la informa el emisor, sin cálculo de punto flotante
+      this.json['rDE']['DE']['gDtipDE']['gCamCond']['gPagCred']['dMonEnt'] = importeInformado(
+        data['condicion']['credito'],
+        'montoEntrega',
+        'data.condicion.credito',
+        4,
+      );
+    } else if (data['condicion']['entregas'] && data['condicion']['entregas'].length > 0) {
       let sumaEntregas = 0;
       //Obtiene la sumatoria
       for (let i = 0; i < data['condicion']['entregas'].length; i++) {
@@ -1808,7 +1824,10 @@ class JSonDeMainService {
           const gCuotas: any = {
             cMoneCuo: infoCuota['moneda'],
             dDMoneCuo: constanteService.monedas.filter((co) => co.codigo === infoCuota['moneda'])[0]['descripcion'],
-            dMonCuota: infoCuota['monto'],
+            dMonCuota:
+              config.importesInformados === true
+                ? importeInformado(infoCuota, 'monto', 'data.condicion.credito.infoCuotas[' + i + ']', 4)
+                : infoCuota['monto'],
           };
 
           if (infoCuota['vencimiento']) {

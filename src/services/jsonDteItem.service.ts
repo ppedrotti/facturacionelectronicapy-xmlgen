@@ -1,6 +1,12 @@
 import stringUtilService from './StringUtil.service';
 import constanteService from './constants.service';
 import { XmlgenConfig } from './type.interface.';
+import {
+  cantidadInformada,
+  esImporteMayorQueCero,
+  importeInformado,
+  porcentajeInformado,
+} from './importesInformados.service';
 
 class JSonDteItemService {
   /**
@@ -12,6 +18,14 @@ class JSonDteItemService {
    */
   public generateDatosItemsOperacion(params: any, data: any, config: XmlgenConfig) {
     const jsonResult: any = [];
+
+    if (config.importesInformados === true) {
+      if (data['descuentoGlobal'] || data['anticipoGlobal']) {
+        throw new Error(
+          'Con config.importesInformados, el descuento global se informa en data.items[].importes.dDescGloItem y data.totales; no se admiten data.descuentoGlobal ni data.anticipoGlobal',
+        );
+      }
+    }
 
     //Recorrer array de infoCuotas e informar en el JSON
     if (data['items'] && data['items'].length > 0) {
@@ -54,7 +68,10 @@ class JSonDteItemService {
           .filter((um) => um.codigo === +item['unidadMedida'])[0]
           ['representacion'].trim();
 
-        gCamItem['dCantProSer'] = item['cantidad'];
+        gCamItem['dCantProSer'] =
+          config.importesInformados === true
+            ? cantidadInformada(item, 'cantidad', 'data.items[' + i + ']')
+            : item['cantidad'];
 
         if (item['pais']) {
           gCamItem['cPaisOrig'] = item['pais'];
@@ -141,7 +158,7 @@ class JSonDteItemService {
 
       let totalDescuentoGlobal = 0;
       let totalAnticipoGlobal = 0;
-      if (data['descuentoGlobal'] > 0 || data['anticipoGlobal'] > 0) {
+      if (config.importesInformados !== true && (data['descuentoGlobal'] > 0 || data['anticipoGlobal'] > 0)) {
         for (let i = 0; i < jsonResult.length; i++) {
           const gCamItem = jsonResult[i];
 
@@ -190,6 +207,10 @@ class JSonDteItemService {
   ) {
     const jsonResult: any = {};
 
+    if (config.importesInformados === true) {
+      return this.generateDatosItemsOperacionPrecioTipoCambioTotalInformado(data, item, i);
+    }
+
     //Mejor no tocar como el usuario envia desde el JSON
     jsonResult['dPUniProSer'] = item['precioUnitario'];
 
@@ -216,6 +237,50 @@ class JSonDteItemService {
       config,
     );
 
+    return jsonResult;
+  }
+
+  /**
+   * E8.1 y E8.1.1 con config.importesInformados: escribe los importes de data.items[i].importes
+   * tal como fueron recibidos, en el mismo orden y con las mismas condiciones de presencia que
+   * el cálculo original. No admite anticipos.
+   */
+  private generateDatosItemsOperacionPrecioTipoCambioTotalInformado(data: any, item: any, i: number) {
+    const ruta = 'data.items[' + i + ']';
+    const rutaImportes = ruta + '.importes';
+    const importes = item['importes'];
+
+    if (!importes || typeof importes !== 'object') {
+      throw new Error('Con config.importesInformados, debe informar ' + rutaImportes);
+    }
+    if (item['anticipo'] || importes['dAntPreUniIt'] || importes['dAntGloPreUniIt']) {
+      throw new Error('Con config.importesInformados no se admiten anticipos en ' + ruta);
+    }
+
+    const jsonResult: any = {
+      dPUniProSer: importeInformado(item, 'precioUnitario', ruta),
+      dTotBruOpeItem: importeInformado(importes, 'dTotBruOpeItem', rutaImportes),
+    };
+
+    if (data['condicionTipoCambio'] && data['condicionTipoCambio'] == 2) {
+      jsonResult['dTiCamIt'] = item['cambio'];
+    }
+
+    const gValorRestaItem: any = {
+      dDescItem: importeInformado(importes, 'dDescItem', rutaImportes),
+    };
+    if (esImporteMayorQueCero(gValorRestaItem['dDescItem'])) {
+      gValorRestaItem['dPorcDesIt'] = porcentajeInformado(importes, 'dPorcDesIt', rutaImportes);
+    }
+    gValorRestaItem['dDescGloItem'] = importeInformado(importes, 'dDescGloItem', rutaImportes);
+    gValorRestaItem['dAntPreUniIt'] = 0;
+    gValorRestaItem['dAntGloPreUniIt'] = 0;
+    gValorRestaItem['dTotOpeItem'] = importeInformado(importes, 'dTotOpeItem', rutaImportes);
+    if (data['condicionTipoCambio'] == 2) {
+      gValorRestaItem['dTotOpeGs'] = importeInformado(importes, 'dTotOpeGs', rutaImportes);
+    }
+
+    jsonResult['gValorRestaItem'] = gValorRestaItem;
     return jsonResult;
   }
 
@@ -397,6 +462,22 @@ class JSonDteItemService {
     let ivaProporcion = item['ivaBase'];
     if (typeof item.ivaProporcion != 'undefined') {
       ivaProporcion = item.ivaProporcion;
+    }
+
+    if (config.importesInformados === true) {
+      const ruta = 'data.items[' + i + ']';
+      const rutaImportes = ruta + '.importes';
+      return {
+        iAfecIVA: item['ivaTipo'], //E731
+        dDesAfecIVA: constanteService.codigosAfectaciones.filter((ca) => ca.codigo === +item['ivaTipo'])[0][
+          'descripcion'
+        ],
+        dPropIVA: porcentajeInformado(item, 'ivaProporcion', ruta), //E733
+        dTasaIVA: item['iva'], //E734
+        dBasGravIVA: importeInformado(item['importes'], 'dBasGravIVA', rutaImportes), //E735
+        dLiqIVAItem: importeInformado(item['importes'], 'dLiqIVAItem', rutaImportes), //E736
+        dBasExe: importeInformado(item['importes'], 'dBasExe', rutaImportes), //E737
+      };
     }
 
     const jsonResult: any = {
